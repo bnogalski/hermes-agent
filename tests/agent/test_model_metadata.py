@@ -371,6 +371,37 @@ class TestDefaultContextLengths:
                     f"{model_id}: expected {expected_ctx}, got {actual}"
                 )
 
+    def test_glm_5_3_context_window_1m(self):
+        from agent.model_metadata import get_model_context_length
+        from unittest.mock import patch as mock_patch
+
+        # GLM-5.3 was verified empirically against api.z.ai/api/coding/paas/v4
+        # on 2026-08-18: 1,020,622 prompt tokens accepted; ~1.06M rejected
+        # with error 1261 ("Prompt exceeds max length"). Before this entry
+        # existed, "glm-5.3" fell through to the generic "glm" fallback
+        # (202,752), so the desktop context meter showed ~202.8k on a model
+        # with a 1M window.
+        assert "glm-5.3" in DEFAULT_CONTEXT_LENGTHS
+        assert DEFAULT_CONTEXT_LENGTHS["glm-5.3"] == 1_048_576
+
+        # Longest-first substring matching must resolve glm-5.2/5.3 to 1M
+        # while older variants still hit the generic 202,752 fallback.
+        with mock_patch("agent.model_metadata.fetch_model_metadata", return_value={}), \
+             mock_patch("agent.model_metadata.fetch_endpoint_model_metadata", return_value={}), \
+             mock_patch("agent.model_metadata.get_cached_context_length", return_value=None):
+            cases = [
+                ("glm-5.3", 1_048_576),
+                ("glm-5.2", 1_048_576),
+                ("glm-5", 202_752),
+                ("glm-5-turbo", 202_752),
+                ("glm-4.7", 202_752),
+            ]
+            for model_id, expected_ctx in cases:
+                actual = get_model_context_length(model_id)
+                assert actual == expected_ctx, (
+                    f"{model_id}: expected {expected_ctx}, got {actual}"
+                )
+
 
 
 
