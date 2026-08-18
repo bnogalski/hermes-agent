@@ -428,13 +428,18 @@ def scan_skill_commands() -> Dict[str, Dict[str, Any]]:
     _skill_commands = {}
     try:
         from tools.skills_tool import SKILLS_DIR, _parse_frontmatter, skill_matches_platform, skill_matches_environment, _get_disabled_skill_names
-        from agent.skill_utils import get_external_skills_dirs, get_project_skills_dirs, iter_skill_index_files
+        from agent.skill_utils import approved_project_skills, get_external_skills_dirs, iter_skill_index_files
         from hermes_cli.commands import resolve_command
         disabled = _get_disabled_skill_names()
         seen_names: set = set()
 
         # Scan project dirs first (highest precedence), then local, then external
-        dirs_to_scan = list(get_project_skills_dirs())
+        project_skills = approved_project_skills()
+        dirs_to_scan = [entry.skill_dir for entry in project_skills]
+        verified_project_bytes = {
+            str(entry.skill_md.resolve()): entry.skill_md_bytes
+            for entry in project_skills
+        }
         if SKILLS_DIR.exists():
             dirs_to_scan.append(SKILLS_DIR)
         dirs_to_scan.extend(get_external_skills_dirs())
@@ -444,7 +449,12 @@ def scan_skill_commands() -> Dict[str, Dict[str, Any]]:
                 if any(part in {'.git', '.github', '.hub', '.archive'} for part in skill_md.parts):
                     continue
                 try:
-                    content = skill_md.read_text(encoding='utf-8')
+                    verified = verified_project_bytes.get(str(skill_md.resolve()))
+                    content = (
+                        verified.decode('utf-8-sig', errors='replace')
+                        if verified is not None
+                        else skill_md.read_text(encoding='utf-8')
+                    )
                     frontmatter, body = _parse_frontmatter(content)
                     # Skip skills incompatible with the current OS platform
                     if not skill_matches_platform(frontmatter):
